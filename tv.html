@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>VivoFyTV — Tela</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  *{ box-sizing:border-box; margin:0; padding:0; }
+  html, body {
+    width:100%; height:100%;
+    background:#000;
+    font-family:'DM Sans', sans-serif;
+    overflow:hidden;
+  }
+  #slide {
+    width:100vw; height:100vh;
+    display:flex; align-items:center; justify-content:center;
+    flex-direction:column;
+    position:relative;
+    transition:background 0.5s;
+  }
+  #slide-title {
+    font-size:clamp(28px,5vw,72px);
+    font-weight:700; color:#fff;
+    text-align:center; padding:0 60px;
+    line-height:1.2; margin-bottom:16px;
+    text-shadow:0 2px 20px rgba(0,0,0,0.5);
+  }
+  #slide-sub {
+    font-size:clamp(14px,2vw,28px);
+    color:rgba(255,255,255,0.55);
+    text-align:center; padding:0 60px;
+  }
+  #slide-img {
+    max-width:100%; max-height:100vh;
+    object-fit:contain;
+    position:absolute; inset:0;
+    width:100%; height:100%;
+  }
+  #slide-video {
+    position:absolute; inset:0;
+    width:100%; height:100%;
+    object-fit:cover;
+  }
+  /* progress bar */
+  #progress {
+    position:fixed; bottom:0; left:0;
+    height:4px; background:#2563eb;
+    transition:width 0.2s linear;
+    z-index:10;
+  }
+  /* clock */
+  #clock {
+    position:fixed; top:20px; right:24px;
+    color:rgba(255,255,255,0.5);
+    font-size:14px; font-weight:500;
+    z-index:10; display:none;
+  }
+  /* item counter */
+  #counter {
+    position:fixed; bottom:16px; right:20px;
+    background:rgba(0,0,0,0.45);
+    color:rgba(255,255,255,0.5);
+    font-size:12px; padding:4px 10px;
+    border-radius:99px; z-index:10;
+  }
+  /* logo */
+  #logo-overlay {
+    position:fixed; bottom:16px; left:20px;
+    color:rgba(255,255,255,0.3);
+    font-size:13px; font-weight:600;
+    z-index:10;
+  }
+  /* empty state */
+  #empty {
+    display:flex; flex-direction:column;
+    align-items:center; justify-content:center;
+    width:100%; height:100%;
+    color:rgba(255,255,255,0.2);
+    text-align:center;
+  }
+  #empty svg { margin-bottom:20px; opacity:0.3; }
+  #empty h2 { font-size:22px; font-weight:500; margin-bottom:8px; }
+  #empty p  { font-size:14px; opacity:0.6; }
+</style>
+</head>
+<body>
+
+<div id="slide" style="background:#0d1117">
+  <div id="empty">
+    <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+      <rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>
+    </svg>
+    <h2>Sem conteúdo</h2>
+    <p>Adicione itens no painel de administração (index.html)</p>
+  </div>
+</div>
+
+<div id="progress" style="width:0%"></div>
+<div id="clock"></div>
+<div id="counter"></div>
+<div id="logo-overlay">SignageTV</div>
+
+<script>
+let playlist = [];
+let curIdx = 0;
+let elapsed = 0;
+let timer = null;
+
+// ── Carregar playlist do localStorage (compartilhado com index.html no mesmo domínio)
+function loadPlaylist() {
+  try {
+    playlist = JSON.parse(localStorage.getItem('sv_playlist') || '[]');
+  } catch(e) { playlist = []; }
+}
+
+// ── Renderizar slide atual
+function renderSlide() {
+  const slide = document.getElementById('slide');
+
+  // Limpar conteúdo anterior
+  slide.innerHTML = '';
+  slide.style.background = '#0d1117';
+
+  if (!playlist.length) {
+    slide.innerHTML = `
+      <div id="empty">
+        <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+          <rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>
+        </svg>
+        <h2>Sem conteúdo</h2>
+        <p>Adicione itens no painel de administração</p>
+      </div>`;
+    document.getElementById('counter').textContent = '0/0';
+    document.getElementById('progress').style.width = '0%';
+    return;
+  }
+
+  const item = playlist[curIdx];
+  document.getElementById('counter').textContent = (curIdx+1) + '/' + playlist.length;
+  elapsed = 0;
+
+  if (item.type === 'text') {
+    slide.style.background = item.color || '#0d1117';
+    slide.innerHTML = `
+      <div id="slide-title">${item.text || ''}</div>
+      ${item.sub ? `<div id="slide-sub">${item.sub}</div>` : ''}
+    `;
+  } else if (item.type === 'image') {
+    slide.style.background = '#000';
+    slide.innerHTML = `<img id="slide-img" src="${item.url}" alt="Anúncio" />`;
+  } else if (item.type === 'video') {
+    slide.style.background = '#000';
+    // YouTube embed
+    if (item.url && (item.url.includes('youtube.com') || item.url.includes('youtu.be'))) {
+      const vid = extractYouTubeId(item.url);
+      if (vid) {
+        slide.innerHTML = `
+          <iframe
+            src="https://www.youtube.com/embed/${vid}?autoplay=1&mute=1&controls=0&loop=1&playlist=${vid}&modestbranding=1"
+            style="position:absolute;inset:0;width:100%;height:100%;border:none"
+            allow="autoplay; fullscreen">
+          </iframe>`;
+      }
+    } else {
+      slide.innerHTML = `
+        <video id="slide-video" src="${item.url}" autoplay muted loop playsinline></video>`;
+    }
+  }
+}
+
+function extractYouTubeId(url) {
+  const m = url.match(/(?:v=|youtu\.be\/)([^&?/]+)/);
+  return m ? m[1] : null;
+}
+
+// ── Timer / progresso
+function startTimer() {
+  clearInterval(timer);
+  elapsed = 0;
+  if (!playlist.length) return;
+  const dur = (playlist[curIdx].dur || 10) * 1000;
+  const bar = document.getElementById('progress');
+  timer = setInterval(() => {
+    elapsed += 200;
+    bar.style.width = Math.min(100, (elapsed / dur) * 100) + '%';
+    if (elapsed >= dur) {
+      curIdx = (curIdx + 1) % playlist.length;
+      renderSlide();
+      startTimer();
+    }
+  }, 200);
+}
+
+// ── Relógio
+function updateClock() {
+  const el = document.getElementById('clock');
+  const now = new Date();
+  el.textContent = now.toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'});
+}
+
+// ── Sincronização: detecta mudanças no localStorage a cada 3s
+function syncPlaylist() {
+  const saved = localStorage.getItem('sv_playlist') || '[]';
+  const fresh = JSON.parse(saved);
+  if (JSON.stringify(fresh) !== JSON.stringify(playlist)) {
+    playlist = fresh;
+    if (curIdx >= playlist.length) curIdx = 0;
+    renderSlide();
+    startTimer();
+  }
+}
+
+// ── Fullscreen ao clicar (útil na TV)
+document.addEventListener('click', () => {
+  if (document.documentElement.requestFullscreen)
+    document.documentElement.requestFullscreen().catch(()=>{});
+});
+
+// ── Teclas de atalho (controle remoto / teclado)
+document.addEventListener('keydown', e => {
+  if (!playlist.length) return;
+  if (e.key === 'ArrowRight' || e.key === 'MediaNextTrack') {
+    curIdx = (curIdx + 1) % playlist.length;
+    renderSlide(); startTimer();
+  }
+  if (e.key === 'ArrowLeft' || e.key === 'MediaPreviousTrack') {
+    curIdx = (curIdx - 1 + playlist.length) % playlist.length;
+    renderSlide(); startTimer();
+  }
+});
+
+// ── Init
+loadPlaylist();
+renderSlide();
+startTimer();
+setInterval(syncPlaylist, 3000);
+setInterval(updateClock, 1000);
+updateClock();
+</script>
+</body>
+</html>
